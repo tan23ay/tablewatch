@@ -209,9 +209,11 @@ $('saveZones').onclick = async () => {
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
 /* ---------- alerts on this device ---------- */
-const canPush = !window.DEMO && 'serviceWorker' in navigator && 'PushManager' in window;
-const sub = async () => canPush ? (await navigator.serviceWorker.ready).pushManager.getSubscription() : null;
+let canPush = !window.DEMO && 'serviceWorker' in navigator && 'PushManager' in window;
+const worker = canPush ? navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => { canPush = false; }) : null;
+const sub = async () => (await worker)?.pushManager.getSubscription() ?? null;
 async function pushState() {
+  await worker;
   if (!canPush) { $('pushOn').disabled = true; return say('pushMsg', window.DEMO ? 'Alerts are not available in the demonstration.' : 'This browser cannot show alerts. On an iPhone, open TableWatch from the Home Screen.', true); }
   const on = !!await sub(); $('pushOn').hidden = on; $('pushTest').hidden = $('pushOff').hidden = !on;
 }
@@ -219,7 +221,7 @@ $('pushOn').onclick = async () => {
   try {
     if (await Notification.requestPermission() !== 'granted') return say('pushMsg', 'Alerts are blocked. Allow notifications for this site in the browser settings.', true);
     const { key } = await api('/push/key'), raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
-    const s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+    const s = await (await worker).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
     const j = s.toJSON(); await api('/push/subscribe', 'POST', { endpoint: j.endpoint, keys: j.keys });
     say('pushMsg', 'Alerts are on for this device.');
   } catch (e) { say('pushMsg', e.message, true); }
@@ -292,7 +294,7 @@ addEventListener('scroll', hidePop, { passive: true });
 $('addParty').onsubmit = async e => { e.preventDefault(); const name = $('pName').value.trim(); if (!name) return; try { await api('/waitlist', 'POST', { name, size: +$('pSize').value }); e.target.reset(); poll(); } catch (x) { status(x.message, COL.seated); } };
 $('signout').onclick = async () => { if (window.DEMO) return location.assign('/'); await pushRemove().catch(() => {}); await api('/logout', 'POST').catch(() => {}); location.replace('/'); };
 
-if (canPush) navigator.serviceWorker.register('/sw.js');
+
 $('demoNote').hidden = !window.DEMO; if (window.DEMO) $('signout').textContent = 'Leave demo';
 api('/me').then(m => {
   $('rname').textContent = document.title = m.restaurant; $('email').textContent = m.email; $('waitMin').value = m.wait_minutes; $('cleanMin').value = m.clean_minutes;
