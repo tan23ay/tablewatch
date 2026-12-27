@@ -1,12 +1,12 @@
 # TableWatch
 
-Live table status and phone alerts for restaurants, read from the CCTV they already have.
+Table service monitoring for restaurants, using the CCTV they already have.
 
-Live site: https://tablewatch-one.vercel.app ([demo](https://tablewatch-one.vercel.app/demo/))
+Live site: https://tablewatch-one.vercel.app ([demo](https://tablewatch-one.vercel.app/app.html?demo))
 
-- **Green** tables are free, **red** are seated with a running timer, **amber** need cleaning.
-- The owner's phone or laptop gets an alert when guests wait too long for a waiter, or a table sits uncleaned.
-- A waitlist, a queue counter and a weekly footfall report with suggested staffing.
+- Shows which tables are free, seated, waiting for a waiter or need cleaning, with a running time for each.
+- Alerts the owner's phone or computer when guests wait too long or a table stays uncleaned.
+- Keeps a waiting list, counts a queue at the door, and reports guests by hour with suggested staffing.
 
 ## How it fits together
 
@@ -16,20 +16,23 @@ CCTV cameras / DVR --RTSP--> connector (PC in the restaurant) --HTTPS--> website
 
 | Folder | What it is |
 | --- | --- |
-| `connector/` | Runs in the restaurant. Reads the cameras, finds people, works out table states. |
+| `connector/` | The app for the restaurant's PC. Finds and reads the cameras, detects people, works out table states. |
 | `server/`, `api/` | Cloud API: accounts, pairing, live state, alerts. Runs on Vercel. |
-| `public/` | The website. `public/demo/` is a simulation that needs no camera. |
+| `public/` | The website. `app.html?demo` runs on sample data. |
 
 Camera addresses and passwords stay on the restaurant's PC. The cloud receives table states and, only while somebody has the dashboard open, still pictures with detected heads pixelated. Only the newest picture per camera is kept.
 
-## Connect a restaurant
+## Set up a restaurant
 
 1. Create an account on the site with an invite code.
-2. On a Windows PC on the same network as the cameras, install [Python](https://www.python.org/downloads/) 3.11 or newer, download this repository, and double-click `connector/start.bat`. On Mac or Linux: `pip install -r requirements.txt`, then `python connector.py setup` and `python connector.py run` inside `connector/`.
-3. Enter the site address, a pairing code from the site's Setup page, and the camera's IP address and password. Hikvision, Dahua, CP Plus and Tapo are built in; any other camera works with its RTSP address.
-4. On the Setup page, tap the corners of each table's area and turn on alerts on each phone.
+2. On a Windows PC on the same network as the cameras, open [TableWatch.exe](https://github.com/tan23ay/tablewatch/releases/latest/download/TableWatch.exe). Press **Connect to my account**, then **Find cameras**.
+3. On the site's Setup page, press **Find tables automatically**, check the result, and turn on alerts on each phone.
 
-`python connector.py test` shows what the detector sees on each camera.
+The PC links to the account by approval in the browser, so there is no code or key to type. The app stores its settings in `%LOCALAPPDATA%\TableWatch`.
+
+The app is not code-signed yet, so Windows may show "Windows protected your PC" the first time. Choose **More info**, then **Run anyway**.
+
+On Mac or Linux: `pip install -r connector/requirements.txt`, then `python connector/connector.py`.
 
 ## Deploy your own
 
@@ -59,6 +62,8 @@ docker compose exec -T db psql -q -U tablewatch tablewatch < backup.sql
 
 ## Develop
 
+Pushing a tag such as `v1.0.1` builds the Windows app and publishes it as a release.
+
 ```
 pip install -r requirements.txt uvicorn pytest httpx
 python tools/dev.py        # http://localhost:8766, invite code dev-invite, SQLite
@@ -72,4 +77,4 @@ python -m pytest tests
 - Pictures refresh about every 3 seconds. This is not a video stream.
 - Tell guests and staff that cameras are analysed, and check local privacy law before use.
 
-The people detector is [YOLOX-S](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), downloaded on first run.
+The people detector is [YOLOX-S](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), included in the Windows app.

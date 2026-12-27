@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/icons/192.png"><link rel="apple-touch-icon" href="/icons/192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<title>Sign in to TableWatch</title>
+</head>
+<body>
+<div class="bar"><div><a class="brand" href="/">TableWatch</a></div></div>
+<main class="wrap">
+  <form class="card form" id="auth">
+    <h1 id="title">Sign in</h1>
+    <label class="field" data-new hidden>Restaurant name<input name="restaurant" maxlength="80" autocomplete="organization"></label>
+    <label class="field">Email<input name="email" type="email" required autocomplete="email"></label>
+    <label class="field"><span id="pwLabel">Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+    <label class="field" data-new hidden>Invite code<input name="invite" autocomplete="off"></label>
+    <p class="msg bad" id="msg" role="alert"></p>
+    <button class="main" id="go">Sign in</button>
+    <p style="margin-top:16px"><span class="mute" id="ask">New to TableWatch?</span> <button type="button" class="plain" id="swap">Create an account</button></p>
+  </form>
+</main>
+<script src="/login.js"></script>
+</body>
+</html>

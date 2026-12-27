@@ -1,0 +1,40 @@
+name: Windows app
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r connector/requirements.txt pyinstaller pillow
+      - name: Fetch and verify the detector
+        run: python -c "import connector; connector.fetch_model()"
+        working-directory: connector
+      - run: >
+          pyinstaller --onefile --noconsole --name TableWatch --icon ../public/icons/512.png
+          --add-data "panel.html;." --add-data "models/yolox_s.onnx;models" connector.py
+        working-directory: connector
+      - name: Prove the packaged app starts and can detect
+        shell: pwsh
+        run: |
+          $p = Start-Process connector/dist/TableWatch.exe --check -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The app did not finish" }
+          if ($p.ExitCode -ne 0) { throw "The app failed: $($p.ExitCode)" }
+          $env:TABLEWATCH_HOME = "$pwd/home"
+          $p = Start-Process connector/dist/TableWatch.exe --background -PassThru
+          $ok = $false
+          foreach ($i in 1..40) { Start-Sleep 2; try { $s = Invoke-RestMethod http://127.0.0.1:8377/state; $ok = $true; break } catch {} }
+          if (-not $ok) { throw "The setup page did not open" }
+          $s | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:8377/quit -Method Post -ContentType application/json -Body '{}'
+      - name: Publish
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          $hash = (Get-FileHash connector/dist/TableWatch.exe).Hash.ToLower()
+          gh release create ${{ github.ref_name }} connector/dist/TableWatch.exe --title "TableWatch ${{ github.ref_name }}" --notes "TableWatch for Windows. SHA-256: $hash"

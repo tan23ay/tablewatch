@@ -3,43 +3,43 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TableWatch: table alerts from your restaurant's CCTV</title>
-<meta name="description" content="TableWatch reads your restaurant's existing CCTV and alerts you when a table needs a waiter or cleaning.">
-<link rel="icon" href="/icons/192.png">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/icons/192.png"><link rel="apple-touch-icon" href="/icons/192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<title>TableWatch: table service monitoring for restaurants</title>
+<meta name="description" content="TableWatch uses a restaurant's existing CCTV to show which tables are free, seated or waiting for service, and alerts staff when guests wait too long.">
 </head>
 <body>
-<div class="land">
-  <header><h1>TableWatch</h1><a href="/demo/">See the demo</a></header>
-  <main class="lead" style="padding:0">
-    <div>
-      <h2>Know which table needs you, from the cameras you already have</h2>
-      <p>TableWatch reads your restaurant's CCTV, tracks every table, and alerts your phone when guests wait too long for a waiter or a table needs cleaning.</p>
-      <a class="btn quiet" href="/demo/">Try the simulated demo</a>
-    </div>
-    <form class="auth" id="auth">
-      <div class="seg" role="group" aria-label="Account">
-        <button type="button" data-mode="login" aria-pressed="true">Sign in</button>
-        <button type="button" data-mode="signup" aria-pressed="false">Create account</button>
-      </div>
-      <label class="field" data-new hidden>Restaurant name<input name="restaurant" maxlength="80" autocomplete="organization"></label>
-      <label class="field">Email<input name="email" type="email" required autocomplete="email"></label>
-      <label class="field">Password<input name="password" type="password" required autocomplete="current-password"></label>
-      <label class="field" data-new hidden>Invite code<input name="invite" autocomplete="off"></label>
-      <p class="msg bad" id="msg" role="alert"></p>
-      <button class="btn" id="go">Sign in</button>
-    </form>
-  </main>
-  <section class="facts">
-    <div><h3>Works with IP cameras and DVRs</h3><p>A small program on a PC in the restaurant reads the camera streams over RTSP.</p></div>
-    <div><h3>Video stays in the restaurant</h3><p>Only table status leaves the building, plus still pictures with heads pixelated while you are watching.</p></div>
-    <div><h3>On your phone and laptop</h3><p>Sign in on any device and turn on alerts. Mark a table served or cleaned from wherever you are.</p></div>
+<div class="bar"><div><a class="brand" href="/">TableWatch</a><a class="btn plain" href="/app.html?demo">Demo</a><a class="btn" href="/login.html">Sign in</a></div></div>
+<main class="wrap">
+  <section class="intro">
+    <h1>See which tables need service, using the CCTV you already have</h1>
+    <div><p>TableWatch tracks every table through your existing cameras and tells your team when guests have waited too long or a table needs cleaning.</p>
+      <div class="row"><a class="btn main" href="/login.html#new">Create account</a><a class="btn" href="/app.html?demo">View the demo</a></div></div>
   </section>
-</div>
-<script src="/login.js"></script>
+  <a href="/app.html?demo"><img class="preview" src="/preview.png" width="1360" height="850" alt="The TableWatch floor view: a camera picture with tables marked, a list of tables needing attention, and the status of every table"></a>
+  <section class="sec">
+    <h2>Set up in three steps</h2>
+    <ol class="how">
+      <li><h3>Open the app on one PC</h3><p>Use any Windows PC on the same network as your cameras. Press Connect to link it to your account.</p></li>
+      <li><h3>Choose your cameras</h3><p>The app searches the network for cameras and recorders. Sign in to yours and tick the views that show tables.</p></li>
+      <li><h3>Confirm your tables</h3><p>TableWatch suggests where the tables are. Adjust them, name them, and turn on alerts on your phone.</p></li>
+    </ol>
+  </section>
+  <section class="sec">
+    <h2>What you should know</h2>
+    <dl class="facts">
+      <div><dt>Where the video goes</dt><dd>Video is analysed on your own PC and is not recorded by TableWatch. While you have the dashboard open, still pictures are sent to it with detected heads pixelated.</dd></div>
+      <div><dt>Camera passwords</dt><dd>They are stored on your PC only, never on the website.</dd></div>
+      <div><dt>Supported cameras</dt><dd>IP cameras and recorders that offer an RTSP stream, including most Hikvision, Dahua, CP Plus and TP-Link models.</dd></div>
+      <div><dt>Accuracy</dt><dd>Guests hidden from the camera can be missed, and staff are not identified individually. Any table can be corrected with one tap.</dd></div>
+    </dl>
+  </section>
+  <p class="foot">Accounts are opened by invitation.</p>
+</main>
 </body>
 </html>

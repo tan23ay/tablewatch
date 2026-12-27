@@ -3,110 +3,82 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TableWatch</title>
-<meta name="theme-color" content="#07141a">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/icons/192.png"><link rel="apple-touch-icon" href="/icons/192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<title>TableWatch</title>
 </head>
 <body>
-<header class="top">
-  <h1 id="rname">TableWatch</h1>
-  <span class="status" id="status" role="status">Loading</span>
-  <nav class="tabs" style="margin-left:auto">
-    <button type="button" data-tab="live">Live</button><button type="button" data-tab="week">Week</button><button type="button" data-tab="setup">Setup</button>
-  </nav>
-  <button type="button" class="small" id="signout">Sign out</button>
-</header>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="/">TableWatch</a>
+    <nav aria-label="Main"><a href="#/floor">Floor</a><a href="#/reports">Reports</a><a href="#/setup">Setup</a></nav>
+    <div class="who"><p id="rname" style="font-weight:500"></p><p class="mute" id="email"></p><button type="button" class="plain" id="signout">Sign out</button></div>
+  </aside>
+  <main class="page">
+    <div class="notice" id="demoNote" hidden><span>Demonstration with sample data. No camera is connected.</span><a href="/login.html#new">Create an account</a></div>
 
-<main id="live" hidden>
-  <div class="watch">
-    <section class="cam" aria-label="Camera">
-      <div class="camtabs" id="camtabs"></div>
-      <div class="occ" id="occ" style="position:static;width:auto;border-radius:6px 6px 0 0">
-        <h2>Restaurant occupancy</h2>
-        <dl><div><dt>Tables</dt><dd id="oTables"></dd></div><div><dt>Seated guests</dt><dd id="oGuests"></dd></div><div><dt>Capacity</dt><dd id="oCap"></dd></div><div id="oQueueBox" hidden><dt>In queue</dt><dd id="oQueue"></dd></div></dl>
-        <div class="bar"><i id="oBar"></i></div>
+    <section id="floor" hidden>
+      <div class="head"><h1>Floor</h1><span class="state mute" id="status" role="status">Loading</span></div>
+      <div class="notice" id="todo" hidden><span id="todoText"></span><a class="btn main" href="#/setup">Continue setup</a></div>
+      <dl class="card figs">
+        <div><dt>Tables seated</dt><dd id="oTables"></dd></div><div><dt>Guests</dt><dd id="oGuests"></dd></div>
+        <div><dt>Tables free</dt><dd id="oFree"></dd></div><div id="oQueueBox" hidden><dt>Queue at the door</dt><dd id="oQueue"></dd></div>
+      </dl>
+      <div class="split">
+        <div class="card"><header><h2 id="camName">Camera</h2><div class="camtabs" id="camtabs"></div></header><div class="shot" id="shot"></div></div>
+        <div class="card"><header><h2>Needs attention</h2><span class="count" id="alertCount"></span></header><ul class="list" id="alertList"></ul></div>
       </div>
-      <div class="shot" id="shot" style="border-radius:0 0 6px 6px"></div>
-      <ul class="legend dark"><li><i style="background:#35d07f"></i>Free</li><li><i style="background:#ff5638"></i>Seated</li><li><i style="background:#f2b632"></i>Needs cleaning</li></ul>
-    </section>
-    <section class="alerts" aria-labelledby="alertsH">
-      <h2 id="alertsH">Alerts <span id="alertCount"></span></h2>
-      <ul id="alertList"></ul>
-      <p class="rule" id="rule"></p>
-    </section>
-  </div>
-  <section class="tablet" aria-labelledby="floorH">
-    <div class="screen">
-      <div class="shead"><h2 id="floorH">Live host floor</h2><span id="clock"></span></div>
-      <div class="floor">
-        <aside class="wait" aria-labelledby="waitH">
-          <h3 id="waitH">Waitlist <span id="waitCount"></span></h3>
-          <ul id="waitList"></ul>
-          <form id="addParty">
-            <label>Name<input id="pName" maxlength="40" autocomplete="off" required></label>
-            <label>Guests<input id="pSize" type="number" min="1" max="30" value="2" required></label>
-            <button type="submit">Add party</button>
-          </form>
-        </aside>
-        <div class="map"><div class="tiles" id="tiles"></div><ul class="legend" id="counts"></ul></div>
+      <div class="split">
+        <div class="card"><header><h2>All tables</h2></header><div id="tableBox"></div></div>
+        <div class="card"><header><h2>Waiting guests</h2></header><ul class="wait" id="waitList"></ul>
+          <form id="addParty"><input id="pName" maxlength="40" autocomplete="off" required placeholder="Name" aria-label="Name"><input id="pSize" type="number" min="1" max="30" value="2" required aria-label="Number of guests"><button>Add</button></form></div>
       </div>
-    </div>
-  </section>
-</main>
+    </section>
 
-<main id="week" hidden>
-  <section class="week">
-    <div class="whead"><h2>Last 7 days</h2><p id="weekNote"></p></div>
-    <dl class="figs" id="figs"></dl>
-    <div class="wgrid" id="weekGrid">
-      <div class="scroll"><table id="heat"></table></div>
-      <div class="plan"><h3 id="planH"></h3><p id="planPeak"></p><table id="plan"></table>
-        <label class="ratio">Guests one waiter can handle<span><input id="ratio" type="range" min="6" max="24" value="12"><output id="ratioOut">12</output></span></label></div>
-    </div>
-  </section>
-</main>
+    <section id="reports" hidden>
+      <div class="head"><h1>Reports</h1><span class="mute">Last 7 days</span></div>
+      <dl class="card figs" id="figs"></dl>
+      <p class="card pad mute" id="noWeek" hidden></p>
+      <div class="split" id="weekGrid" hidden>
+        <div class="card"><header><h2>Guests by hour seated</h2></header><div class="scroll pad"><table class="heat" id="heat"></table></div></div>
+        <div class="card"><header><h2 id="planH"></h2></header><div class="pad"><p class="mute" id="planPeak" style="margin-bottom:10px"></p><table class="plan" id="plan"></table>
+          <label class="mute" style="display:block;margin-top:16px">Guests per waiter: <output id="ratioOut">12</output><input id="ratio" type="range" min="6" max="24" value="12"></label></div></div>
+      </div>
+    </section>
 
-<main id="setup" class="steps" hidden>
-  <section>
-    <div><h2>1. Connect your cameras</h2><p>One PC on the restaurant's network reads the CCTV. It must stay on during service.</p></div>
-    <div>
-      <ol>
-        <li>On that PC, install <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python</a>, then <a href="https://github.com/tan23ay/tablewatch/archive/refs/heads/main.zip">download the connector</a> and unzip it.</li>
-        <li>Open the <b>connector</b> folder and double-click <b>start.bat</b>.</li>
-        <li>Enter this site's address (<b id="origin"></b>), then a pairing code from here, then your camera's IP address and password.</li>
-      </ol>
-      <div class="row"><button type="button" class="btn" id="getCode">Get a pairing code</button><span id="codeOut"></span></div>
-      <ul class="rows" id="conList"></ul>
-    </div>
-  </section>
-  <section>
-    <div><h2>2. Mark your tables</h2><p>Tap the corners of each table's area, including its chairs. A queue area counts people waiting at the door.</p></div>
-    <div>
-      <div class="camtabs" id="editTabs"></div>
-      <div class="shot draw" id="edit"></div>
-      <div class="row"><button type="button" class="small" id="undo">Undo corner</button><button type="button" class="small" id="addTable">Add as table</button><button type="button" class="small" id="addQueue">Add as queue</button></div>
-      <ul class="rows" id="zoneList"></ul>
-      <div class="row"><button type="button" class="btn" id="saveZones">Save tables</button><span class="msg" id="zoneMsg" role="status"></span></div>
-    </div>
-  </section>
-  <section>
-    <div><h2>3. Get alerts</h2><p>Turn this on separately on each phone and laptop. On an iPhone, first use Share, then Add to Home Screen, and open it from there.</p></div>
-    <div>
-      <div class="row"><button type="button" class="btn" id="pushOn">Turn on alerts here</button><button type="button" class="small" id="pushTest" hidden>Send a test</button><button type="button" class="small" id="pushOff" hidden>Turn off</button><span class="msg" id="pushMsg" role="status"></span></div>
-      <form class="row rows" id="limits">
-        <label>Alert after <input id="waitMin" type="number" min="1" max="60" required> min without a waiter</label>
-        <label>and <input id="cleanMin" type="number" min="1" max="60" required> min uncleaned</label>
-        <button class="small">Save</button><span class="msg" id="limitMsg" role="status"></span>
-      </form>
-    </div>
-  </section>
-</main>
+    <section id="connect" hidden>
+      <div class="card form"><h1 style="margin-bottom:8px">Connect this PC</h1><p class="mute" id="linkText" style="margin-bottom:20px">Checking the request</p>
+        <button class="main" type="button" id="linkGo" hidden>Connect</button><p class="msg bad" id="linkMsg" role="alert"></p></div>
+    </section>
+
+    <section id="setup" hidden>
+      <div class="head"><h1>Setup</h1></div>
+      <div class="steps">
+        <div class="card"><header><h2>1. Connect your cameras</h2><p class="mute">Use one Windows PC on the same network as your CCTV. It must stay on during service.</p></header>
+          <div class="pad"><div class="row"><a class="btn main" id="download" href="https://github.com/tan23ay/tablewatch/releases/latest/download/TableWatch.exe">Download TableWatch for Windows</a></div>
+            <p class="mute" id="dlNote" style="margin-top:12px">Open the file on that PC. It connects to your account and finds your cameras for you.</p>
+            <ul class="rows" id="conList"></ul></div></div>
+        <div class="card"><header><h2>2. Mark your tables</h2><p class="mute">Each area should cover the table and its chairs.</p></header>
+          <div class="pad"><div class="camtabs" id="editTabs" style="margin-bottom:12px"></div>
+            <div class="shot draw" id="edit"></div>
+            <div id="editTools"><div class="row" style="margin:12px 0"><button type="button" id="auto">Find tables automatically</button><span class="mute" id="drawHint">or click the corners of a table on the picture</span>
+              <button type="button" id="addTable">Add table</button><button type="button" id="addQueue">Add as door queue</button><button type="button" class="plain" id="undo">Undo corner</button></div>
+            <ul class="rows" id="zoneList"></ul>
+            <div class="row" style="margin-top:12px"><button type="button" class="main" id="saveZones">Save tables</button><span class="msg" id="zoneMsg" role="status"></span></div></div></div></div>
+        <div class="card"><header><h2>3. Turn on alerts</h2><p class="mute">Do this once on each phone or computer that should be alerted. On an iPhone, first add this site to the Home Screen from the Share menu, and open it from there.</p></header>
+          <div class="pad"><div class="row"><button type="button" class="main" id="pushOn">Turn on alerts on this device</button><button type="button" id="pushTest" hidden>Send a test alert</button><button type="button" id="pushOff" hidden>Turn off</button><span class="msg" id="pushMsg" role="status"></span></div>
+            <form class="row" id="limits" style="margin-top:18px"><label>Alert when guests wait <input id="waitMin" type="number" min="1" max="60" required> minutes,</label><label>or a table is uncleaned for <input id="cleanMin" type="number" min="1" max="60" required> minutes</label><button>Save</button><span class="msg" id="limitMsg" role="status"></span></form></div></div>
+      </div>
+    </section>
+  </main>
+</div>
 <div class="pop" id="pop" role="dialog" aria-label="Table actions" hidden></div>
+<script src="/demo.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

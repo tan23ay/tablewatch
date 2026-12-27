@@ -4,7 +4,6 @@ import hmac
 import json
 import os
 import random
-import re
 import secrets
 import time
 from pathlib import Path
@@ -89,7 +88,7 @@ def connector(request: Request):
                         "JOIN accounts a ON a.id = n.account_id WHERE n.key = ?", sha(auth[7:]))
         if row:
             return row
-    raise HTTPException(401, "This connector is not paired. Run setup again.")
+    raise HTTPException(401, "This PC is not connected to an account.")
 
 
 def start_session(request, response, account_id):
@@ -165,30 +164,57 @@ def save_settings(body: Settings, acc=Depends(owner)):
     return {"ok": True}
 
 
-# ---------- pairing a restaurant PC ----------
-@app.post("/api/pair-code")
-def pair_code(acc=Depends(owner)):
-    code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(8))
-    with db.tx() as c:
-        c.run("DELETE FROM pair_codes WHERE account_id = ? OR expires < ?", acc["id"], time.time())
-        c.run("INSERT INTO pair_codes (code, account_id, expires) VALUES (?, ?, ?)", code, acc["id"], time.time() + 900)
-    return {"code": code[:4] + "-" + code[4:], "minutes": 15}
-
-
-class Pair(BaseModel):
-    code: str = Field(max_length=20)
+# ---------- connecting a restaurant PC ----------
+# The app on the PC asks for a link, opens the site in a browser, and the signed-in owner
+# presses Connect. The app then collects its own key, so nobody types a code or a key.
+class LinkStart(BaseModel):
     name: str = Field(min_length=1, max_length=60)
 
 
-@app.post("/api/connector/pair")
-def pair(body: Pair, request: Request):
-    limit(request, "pair:" + client_ip(request), 10)
-    code, key = re.sub(r"[^A-Z0-9]", "", body.code.upper()), secrets.token_urlsafe(32)
+class LinkClaim(BaseModel):
+    code: str = Field(max_length=20)
+    secret: str = Field(max_length=100)
+
+
+@app.post("/api/connector/link")
+def link_start(body: LinkStart, request: Request):
+    limit(request, "link:" + client_ip(request), 20)
+    code, secret = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(10)), secrets.token_urlsafe(32)
     with db.tx() as c:
-        row = c.one("SELECT account_id FROM pair_codes WHERE code = ? AND expires > ?", code, time.time())
-        if not row or c.run("DELETE FROM pair_codes WHERE code = ?", code).rowcount != 1:
-            raise HTTPException(403, "That pairing code is wrong or has expired.")
-        c.run("INSERT INTO connectors (id, account_id, name, key) VALUES (?, ?, ?, ?)", new_id(), row["account_id"], body.name, sha(key))
+        c.run("DELETE FROM links WHERE expires < ?", time.time())
+        c.run("INSERT INTO links (code, secret, name, expires) VALUES (?, ?, ?, ?)", code, sha(secret), body.name, time.time() + 900)
+    return {"code": code, "secret": secret}
+
+
+@app.get("/api/link/{code}")
+def link_show(code: str, acc=Depends(owner)):
+    with db.tx() as c:
+        row = c.one("SELECT name FROM links WHERE code = ? AND expires > ? AND account_id IS NULL", code, time.time())
+    if not row:
+        raise HTTPException(404, "This request has expired. Press Connect again in the TableWatch app.")
+    return row
+
+
+@app.post("/api/link/{code}")
+def link_approve(code: str, acc=Depends(owner)):
+    with db.tx() as c:
+        if not c.run("UPDATE links SET account_id = ? WHERE code = ? AND expires > ? AND account_id IS NULL", acc["id"], code, time.time()).rowcount:
+            raise HTTPException(404, "This request has expired. Press Connect again in the TableWatch app.")
+    return {"ok": True}
+
+
+@app.post("/api/connector/link/claim")
+def link_claim(body: LinkClaim):
+    with db.tx() as c:
+        row = c.one("SELECT name, account_id FROM links WHERE code = ? AND secret = ? AND expires > ?", body.code, sha(body.secret), time.time())
+        if not row:
+            raise HTTPException(404, "This request has expired.")
+        if not row["account_id"]:
+            return {"waiting": True}
+        if c.run("DELETE FROM links WHERE code = ?", body.code).rowcount != 1:
+            raise HTTPException(404, "This request has expired.")
+        key = secrets.token_urlsafe(32)
+        c.run("INSERT INTO connectors (id, account_id, name, key) VALUES (?, ?, ?, ?)", new_id(), row["account_id"], row["name"], sha(key))
         name = c.one("SELECT restaurant FROM accounts WHERE id = ?", row["account_id"])["restaurant"]
     return {"key": key, "restaurant": name}
 
@@ -219,6 +245,7 @@ class CameraState(BaseModel):
     version: int = -1
     queue: int | None = Field(None, ge=0, le=999)
     tables: list[TableState] = Field([], max_length=60)
+    found: list[tuple[float, float, float, float]] = Field([], max_length=40)  # furniture seen, for marking tables quickly
 
 
 class Event(BaseModel):
@@ -249,11 +276,15 @@ def sync(body: Sync, con=Depends(connector)):
         for a in body.acks:
             c.run("DELETE FROM commands WHERE id = ? AND connector_id = ?", a, con["id"])
         for cam in body.cameras:
-            state = {"online": cam.online, "queue": cam.queue, "tables": {
+            state = {"online": cam.online, "queue": cam.queue, "found": cam.found, "tables": {
                 t.id: {"state": t.state, "guests": t.guests, "since": now - t.age, "attended": t.attended, "alert": t.alert} for t in cam.tables}}
             c.run("INSERT INTO cameras (id, account_id, connector_id, local_id, name, state, state_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
                   "ON CONFLICT (connector_id, local_id) DO UPDATE SET name = excluded.name, state = excluded.state, state_at = excluded.state_at",
                   new_id(), acc, con["id"], cam.id, cam.name, json.dumps(state), now)
+        # Cameras removed in the app disappear here too.
+        for r in c.all("SELECT id, local_id FROM cameras WHERE connector_id = ?", con["id"]):
+            if r["local_id"] not in {cam.id for cam in body.cameras}:
+                c.run("DELETE FROM cameras WHERE id = ?", r["id"])
         cams = {r["local_id"]: r for r in c.all("SELECT id, local_id, name, zones, version FROM cameras WHERE connector_id = ?", con["id"])}
         names = {l: {z["id"]: z["name"] for z in json.loads(r["zones"])} for l, r in cams.items()}
         for e in body.events:
@@ -324,13 +355,6 @@ def get_frame(cid: str, acc=Depends(owner)):
     if not row or not row["frame"]:
         raise HTTPException(404, "No picture yet.")
     return Response(bytes(row["frame"]), media_type="image/jpeg")
-
-
-@app.delete("/api/cameras/{cid}")
-def delete_camera(cid: str, acc=Depends(owner)):
-    with db.tx() as c:
-        c.run("DELETE FROM cameras WHERE id = ? AND account_id = ?", cid, acc["id"])
-    return {"ok": True}
 
 
 class Zone(BaseModel):

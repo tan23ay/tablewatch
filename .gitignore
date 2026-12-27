@@ -11,3 +11,6 @@ connector/models/
 connector/.venv/
 connector/test_*.jpg
 backups/
+connector/build/
+connector/dist/
+*.spec

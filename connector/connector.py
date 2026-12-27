@@ -1,21 +1,23 @@
-"""TableWatch connector. Runs on a PC in the restaurant, on the same network as the cameras.
+"""TableWatch for the restaurant's PC.
 
-    python connector.py setup    pair with your account and add cameras
-    python connector.py test     check each camera and save what the detector sees
-    python connector.py run      start watching (keep this running during service)
-
-Camera addresses and passwords stay in connector.json on this PC. Only table states and,
-while the dashboard is open, still pictures with heads pixelated are sent out.
+Opens a small page on this PC where you connect your account and choose cameras, then watches them.
+Camera logins stay on this PC. Only table states and, while the dashboard is open, still pictures
+with heads pixelated are sent out.
 """
-import getpass
+import base64
 import hashlib
 import json
+import logging
+import logging.handlers
 import os
+import socket
 import sys
 import threading
 import time
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlparse
 
 # RTSP over TCP: slower to start than UDP but free of smeared frames on busy networks.
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
@@ -25,27 +27,21 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import requests  # noqa: E402
 
+import discover  # noqa: E402
 from tables import Camera, Table  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
-CONFIG, STATE = HERE / "connector.json", HERE / "state.json"
-MODEL = HERE / "models" / "yolox_s.onnx"
+FROZEN = getattr(sys, "frozen", False)  # running as the packaged Windows app
+FILES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+HOME = Path(os.environ.get("TABLEWATCH_HOME") or Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "TableWatch")
+CONFIG, STATE = HOME / "connector.json", HOME / "state.json"
+MODEL = FILES / "models" / "yolox_s.onnx"
 MODEL_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx"
 MODEL_SHA256 = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
-SITE = "https://tablewatch-one.vercel.app"
+SITE = os.environ.get("TABLEWATCH_SITE", "https://tablewatch-one.vercel.app")
+PORT = int(os.environ.get("TABLEWATCH_PORT", 8377))
 IDLE, WATCHED, DETECT_EVERY = 15, 2.5, 1.0
 
-BRANDS = {
-    "1": ("Hikvision", "rtsp://{auth}{ip}:554/Streaming/Channels/{ch}02"),
-    "2": ("Dahua or CP Plus", "rtsp://{auth}{ip}:554/cam/realmonitor?channel={ch}&subtype=1"),
-    "3": ("TP-Link Tapo", "rtsp://{auth}{ip}:554/stream2"),
-    "4": ("Another brand: paste its RTSP address", None),
-    "5": ("This PC's webcam (for a trial)", None),
-}
-
-
-def log(*parts):
-    print(time.strftime("%H:%M:%S"), *parts, flush=True)
+log = logging.getLogger("tablewatch").info
 
 
 # ---------- detection ----------
@@ -61,8 +57,18 @@ def fetch_model():
             f.write(chunk)
     if hashlib.sha256(part.read_bytes()).hexdigest() != MODEL_SHA256:
         part.unlink()
-        sys.exit("The detector download was damaged. Please run this again.")
+        raise SystemExit("The detector download was damaged. Please run this again.")
     part.replace(MODEL)
+
+
+def distinct(boxes):
+    """Drop boxes that mostly repeat an earlier, more certain one."""
+    area = lambda b: max(0, b[2] - b[0]) * max(0, b[3] - b[1])
+    kept = []
+    for b in boxes:
+        if area(b) and not any(area((max(b[0], k[0]), max(b[1], k[1]), min(b[2], k[2]), min(b[3], k[3]))) > .5 * min(area(b), area(k)) for k in kept):
+            kept.append(b)
+    return kept
 
 
 class Detector:
@@ -74,6 +80,7 @@ class Detector:
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)
         self.net = ort.InferenceSession(str(MODEL), opts, providers=["CPUExecutionProvider"])
+        self.furniture = []
         self.input, self.threshold = self.net.get_inputs()[0].name, threshold
         grids = []
         for stride in (8, 16, 32):
@@ -90,12 +97,16 @@ class Detector:
         small = cv2.resize(frame, (max(1, round(w * r)), max(1, round(h * r))))
         img[:small.shape[0], :small.shape[1]] = small
         out = self.net.run(None, {self.input: img.transpose(2, 0, 1)[None].astype(np.float32)})[0][0]
-        score = out[:, 4] * out[:, 5]  # class 0 is "person"
-        keep = score > self.threshold
+        self.furniture = distinct(self._boxes(out, 60, .2, r, w, h))  # class 60 is "dining table"
+        return self._boxes(out, 0, self.threshold, r, w, h)  # class 0 is "person"
+
+    def _boxes(self, out, kind, threshold, r, w, h):
+        score = out[:, 4] * out[:, 5 + kind]
+        keep = score > threshold
         out, grid, score = out[keep], self.grid[keep], score[keep]
         centre, size = (out[:, :2] + grid[:, :2]) * grid[:, 2:], np.exp(out[:, 2:4]) * grid[:, 2:]
         rects = np.concatenate([centre - size / 2, size], 1)
-        picked = cv2.dnn.NMSBoxes(rects.tolist(), score.tolist(), self.threshold, .5)
+        picked = cv2.dnn.NMSBoxes(rects.tolist(), score.tolist(), threshold, .5)
         clip = lambda v: float(min(1, max(0, v)))
         return [(clip(x / r / w), clip(y / r / h), clip((x + bw) / r / w), clip((y + bh) / r / h))
                 for x, y, bw, bh in (rects[i] for i in np.array(picked).ravel().astype(int))]
@@ -118,14 +129,16 @@ def open_stream(source):
     if str(source).isdigit():
         return cv2.VideoCapture(int(source))
     cap = cv2.VideoCapture()
-    cap.open(str(source), cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000])
+    cap.open(str(source), cv2.CAP_ANY if Path(str(source)).is_file() else cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000])
     return cap
 
 
-def label(source):
-    """A camera address that is safe to print: no username or password."""
-    u = urlparse(str(source))
-    return f"{u.scheme}://{u.hostname}" if u.hostname else str(source)
+def grab(source):
+    """One picture from a stream, or None."""
+    cap = open_stream(source)
+    ok, frame = cap.read() if cap.isOpened() else (False, None)
+    cap.release()
+    return frame if ok else None
 
 
 class Reader(threading.Thread):
@@ -134,16 +147,16 @@ class Reader(threading.Thread):
     def __init__(self, name, source):
         super().__init__(daemon=True)
         self.label, self.source, self.is_file = name, source, Path(str(source)).is_file()
-        self.lock, self.frame, self.at = threading.Lock(), None, 0
+        self.lock, self.frame, self.at, self.stopped = threading.Lock(), None, 0, False
 
     def run(self):
         wait = 2
-        while True:
+        while not self.stopped:
             cap = open_stream(self.source)
             if cap.isOpened():
                 log(f"{self.label}: connected")
                 pause = 1 / (cap.get(cv2.CAP_PROP_FPS) or 25) if self.is_file else 0
-                while True:
+                while not self.stopped:
                     ok, frame = cap.read()
                     if not ok:
                         break
@@ -153,8 +166,8 @@ class Reader(threading.Thread):
                     if pause:
                         time.sleep(pause)
             cap.release()
-            if not self.is_file:
-                log(f"{self.label}: no picture from {label(self.source)}, trying again in {wait}s")
+            if not self.is_file and not self.stopped:
+                log(f"{self.label}: no picture from {discover.safe_label(self.source)}, trying again in {wait}s")
                 time.sleep(wait)
                 wait = min(60, wait * 2)
 
@@ -164,6 +177,10 @@ class Reader(threading.Thread):
 
 
 # ---------- cloud ----------
+class Unlinked(Exception):
+    """The owner removed this PC from the account."""
+
+
 class Cloud:
     def __init__(self, site, key):
         self.site, self.http = site, requests.Session()
@@ -172,7 +189,7 @@ class Cloud:
     def sync(self, cameras, events, acks):
         r = self.http.post(self.site + "/api/connector/sync", json={"cameras": cameras, "events": events, "acks": acks}, timeout=20)
         if r.status_code == 401:
-            sys.exit("This connector was removed from the account. Run: python connector.py setup")
+            raise Unlinked
         r.raise_for_status()
         return r.json()
 
@@ -196,15 +213,38 @@ def encode(frame, boxes, blur, width=960):
 
 
 class Runner:
-    def __init__(self, config, detector, cloud):
-        self.config, self.detector, self.cloud = config, detector, cloud
-        self.cams = {c["id"]: Camera(c["id"], c["name"]) for c in config["cameras"]}
-        self.readers = {c["id"]: Reader(c["name"], c["source"]) for c in config["cameras"]}
+    """Watches the cameras and keeps the website up to date."""
+
+    def __init__(self, config, detector):
+        self.config, self.detector, self.cloud = config, detector, None
+        self.cams, self.readers = {}, {}
         self.lock = threading.RLock()
-        self.seen, self.boxes, self.online = {}, {}, {}
+        self.seen, self.boxes, self.online, self.tables_seen = {}, {}, {}, {}
         self.events, self.acks, self.done = [], [], []
         self.wait, self.clean = 300, 180
         self.changed = threading.Event()
+        self.reachable = None
+        self.connect()
+
+    def connect(self):
+        self.cloud = Cloud(SITE, self.config["key"]) if self.config.get("key") else None
+        self.changed.set()
+
+    def add(self, camera):
+        with self.lock:
+            cid = camera["id"]
+            self.cams.setdefault(cid, Camera(cid, camera["name"]))
+            self.readers[cid] = Reader(camera["name"], camera["source"])
+            self.readers[cid].start()
+            self.changed.set()
+
+    def remove(self, cid):
+        with self.lock:
+            self.readers.pop(cid).stopped = True
+            for d in (self.cams, self.seen, self.boxes, self.online, self.tables_seen):
+                d.pop(cid, None)
+            self.events = [e for e in self.events if e["camera"] != cid]
+            self.changed.set()
 
     # Remember tables across a restart, so a reboot does not reset every timer.
     def restore(self):
@@ -216,8 +256,9 @@ class Runner:
         if now - saved["at"] > 600:
             return
         for cid, s in saved["cameras"].items():
-            if cid in self.cams:
-                cam = self.cams[cid]
+            known = next((c for c in self.config["cameras"] if c["id"] == cid), None)
+            if known:
+                cam = self.cams[cid] = Camera(cid, known["name"])
                 cam.version, cam.zones = s["version"], s["zones"]
                 cam.tables = {i: Table.load(t, now) for i, t in s["tables"].items()}
         self.events = saved["events"]
@@ -238,17 +279,24 @@ class Runner:
     def detect_loop(self):
         while True:
             started = time.time()
-            for cid, reader in self.readers.items():
+            for cid, reader in list(self.readers.items()):
                 frame, at = reader.latest()
                 if frame is not None and at == self.seen.get(cid):
                     continue
                 boxes = self.detector.people(frame) if frame is not None else None
+                furniture = self.detector.furniture
                 with self.lock:
+                    if cid not in self.cams:
+                        continue
                     if (boxes is not None) != self.online.get(cid):
                         self.changed.set()
                     self.online[cid] = boxes is not None
                     if boxes is not None:
                         self.seen[cid], self.boxes[cid] = at, (frame, boxes)
+                        # Guests hide furniture, so keep the fullest view of the last few minutes.
+                        best = self.tables_seen.get(cid)
+                        if not best or len(furniture) >= len(best[1]) or at - best[0] > 300:
+                            self.tables_seen[cid] = at, furniture
                     else:
                         self.boxes.pop(cid, None)
                     cam = self.cams[cid]
@@ -262,7 +310,7 @@ class Runner:
         now = time.time()
         with self.lock:
             batch, acks = self.events[:100], list(self.acks)
-            report = [c.report(now, self.online.get(i, False)) for i, c in self.cams.items()]
+            report = [{**c.report(now, self.online.get(i, False)), "found": self.tables_seen.get(i, (0, []))[1][:40]} for i, c in self.cams.items()]
         out = [{**{k: v for k, v in e.items() if k != "at"}, "age": max(0, now - e["at"])} for e in batch]
         reply = self.cloud.sync(report, out, acks)
         with self.lock:
@@ -271,6 +319,8 @@ class Runner:
             self.acks = [a for a in self.acks if a not in acks]
             self.wait, self.clean = reply["wait_seconds"], reply["clean_seconds"]
             for cid, z in reply["zones"].items():
+                if cid not in self.cams:
+                    continue
                 self.cams[cid].set_zones(z["version"], z["zones"], time.time())
                 log(f"{self.cams[cid].name}: {len(z['zones'])} areas loaded")
                 self.changed.set()
@@ -290,139 +340,284 @@ class Runner:
 
     def run(self):
         self.restore()
-        for r in self.readers.values():
-            r.start()
+        for c in self.config["cameras"]:
+            self.add(c)
         threading.Thread(target=self.detect_loop, daemon=True).start()
-        fails, first = 0, True
+        fails = 0
         while True:
             self.changed.clear()
             pause = IDLE
-            try:
-                if self.sync_once():
-                    pause = WATCHED
-                    self.send_pictures()
-                if first or fails:
-                    log("Connected to", self.cloud.site)
-                fails, first = 0, False
+            if self.cloud:
+                try:
+                    if self.sync_once():
+                        pause = WATCHED
+                        self.send_pictures()
+                    if not self.reachable:
+                        log("Connected to the website")
+                    fails, self.reachable = 0, True
+                except Unlinked:
+                    log("This PC was removed from the account")
+                    self.config.pop("key", None)
+                    write_config(self.config)
+                    self.cloud, self.reachable = None, None
+                except requests.RequestException as e:
+                    fails, self.reachable = fails + 1, False
+                    pause = min(60, 3 * 2 ** min(fails, 5))
+                    log(f"Website not reachable ({getattr(e.response, 'status_code', None) or type(e).__name__}); trying again in {pause}s")
+                    self.save()
+                    time.sleep(pause)
+                    continue
                 self.save()
-            except requests.RequestException as e:
-                fails += 1
-                pause = min(60, 3 * 2 ** min(fails, 5))
-                code = getattr(e.response, "status_code", None)
-                log(f"Can't reach the site ({code or type(e).__name__}). Still watching; trying again in {pause}s")
-                self.save()
-                time.sleep(pause)
-                continue
             time.sleep(1)
             self.changed.wait(pause - 1)
 
 
-# ---------- commands ----------
-def ask(text, default=""):
-    return input(f"{text}{f' [{default}]' if default else ''}: ").strip() or default
-
-
-def add_camera(cameras):
-    print("\nWhich camera or recorder is it?")
-    for k, (name, _) in BRANDS.items():
-        print(f"  {k}. {name}")
-    choice = ask("Number", "1")
-    name, pattern = BRANDS.get(choice, BRANDS["4"])
-    if pattern:
-        ip = ask("IP address of the camera or recorder, for example 192.168.1.64")
-        user = ask("Username", "admin")
-        password = getpass.getpass("Password (not shown): ")
-        channel = ask("Channel number", "1") if "{ch}" in pattern else "1"
-        source = pattern.format(auth=f"{quote(user, safe='')}:{quote(password, safe='')}@", ip=ip, ch=channel)
-    elif choice == "5":
-        source = "0"
-    else:
-        source = getpass.getpass("RTSP address (not shown): ").strip()
-    print("Connecting to the camera...")
-    cap = open_stream(source)
-    ok = cap.isOpened() and cap.read()[0]
-    cap.release()
-    print("It works." if ok else "No picture. Check the address, the password, and that RTSP is switched on in the camera's settings.")
-    if ok or ask("Save it anyway? (y/n)", "n").lower() == "y":
-        title = ask("Name for this camera", f"Camera {len(cameras) + 1}")[:60]
-        used = {c["id"] for c in cameras}
-        cid = next(f"cam{i}" for i in range(1, 99) if f"cam{i}" not in used)
-        cameras.append({"id": cid, "name": title, "source": source})
+# ---------- settings on this PC ----------
+def load_config():
+    try:
+        return json.loads(CONFIG.read_text())
+    except (OSError, ValueError):
+        return {"cameras": [], "blur": True}
 
 
 def write_config(config):
-    CONFIG.write_text(json.dumps(config, indent=2))
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(config, indent=2))
+    tmp.replace(CONFIG)
     try:
         CONFIG.chmod(0o600)
     except OSError:
         pass
 
 
-def setup():
-    config = json.loads(CONFIG.read_text()) if CONFIG.exists() else {"cameras": [], "blur": True}
-    if not config.get("key") or ask("Already paired. Pair again? (y/n)", "n").lower() == "y":
-        site = ask("Site address", config.get("site", SITE)).rstrip("/")
-        if urlparse(site).scheme != "https" and urlparse(site).hostname not in ("localhost", "127.0.0.1"):
-            sys.exit("The site address must start with https://")
-        code = ask("Pairing code from the site's Setup page")
-        r = requests.post(site + "/api/connector/pair", json={"code": code, "name": ask("Name for this PC", "Restaurant PC")[:60]}, timeout=20)
-        if not r.ok:
-            sys.exit(r.json().get("detail", "Pairing failed.") if "json" in r.headers.get("content-type", "") else "Pairing failed.")
-        config.update(site=site, key=r.json()["key"])
-        print("Paired with", r.json()["restaurant"])
-        write_config(config)
-    while not config["cameras"] or ask("\nAdd another camera? (y/n)", "n").lower() == "y":
-        before = len(config["cameras"])
-        add_camera(config["cameras"])
-        write_config(config)
-        if len(config["cameras"]) == before and ask("Try again? (y/n)", "y").lower() != "y":
-            break
-    print("\nSaved. Start watching with: python connector.py run")
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
-def load_config():
-    if not CONFIG.exists():
-        sys.exit("Not set up yet. Run: python connector.py setup")
-    config = json.loads(CONFIG.read_text())
-    if not config.get("cameras") or not config.get("key"):
-        sys.exit("Setup isn't finished. Run: python connector.py setup")
-    return config
+def autostart(on=None):
+    """Read, or change, whether the app starts with Windows. None means it is not available."""
+    if not FROZEN or sys.platform != "win32":
+        return None
+    import shutil
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        if on:
+            # Keep a copy in a fixed place, so tidying the Downloads folder does not break it.
+            target = HOME / "TableWatch.exe"
+            if Path(sys.executable).resolve() != target.resolve():
+                shutil.copy2(sys.executable, target)
+            winreg.SetValueEx(key, "TableWatch", 0, winreg.REG_SZ, f'"{target}" --background')
+        elif on is False:
+            try:
+                winreg.DeleteValue(key, "TableWatch")
+            except FileNotFoundError:
+                pass
+        try:
+            winreg.QueryValueEx(key, "TableWatch")
+            return True
+        except FileNotFoundError:
+            return False
 
 
-def test():
-    config, detector = load_config(), Detector()
-    for c in config["cameras"]:
-        cap = open_stream(c["source"])
-        ok, frame = cap.read() if cap.isOpened() else (False, None)
-        cap.release()
-        if not ok:
-            print(f"{c['name']}: no picture from {label(c['source'])}")
-            continue
-        started = time.time()
-        boxes = detector.people(frame)
-        took, (h, w) = time.time() - started, frame.shape[:2]
-        for x0, y0, x1, y1 in boxes:
-            cv2.rectangle(frame, (int(x0 * w), int(y0 * h)), (int(x1 * w), int(y1 * h)), (60, 220, 90), 2)
-        out = HERE / f"test_{c['id']}.jpg"
-        cv2.imwrite(str(out), frame)
-        print(f"{c['name']}: {len(boxes)} people found in {took:.2f}s, picture saved to {out}")
+# ---------- the page on this PC ----------
+class Problem(Exception):
+    pass
+
+
+class Panel:
+    """What the page on this PC can do. Reachable from this PC only."""
+
+    def __init__(self, runner, config):
+        self.runner, self.config = runner, config
+        self.link, self.tried, self.lock = None, {}, threading.Lock()
+
+    def state(self):
+        r = self.runner
+        with r.lock:
+            cams = [{"id": c["id"], "name": c["name"], "address": discover.safe_label(c["source"]), "online": r.online.get(c["id"]),
+                     "people": len(r.boxes[c["id"]][1]) if c["id"] in r.boxes else 0} for c in self.config["cameras"]]
+        return {"linked": bool(self.config.get("key")), "restaurant": self.config.get("restaurant"), "waiting": bool(self.link),
+                "reachable": r.reachable, "cameras": cams, "autostart": autostart(), "site": SITE}
+
+    def do_link(self, _):
+        try:
+            r = requests.post(SITE + "/api/connector/link", json={"name": socket.gethostname()[:60] or "Restaurant PC"}, timeout=20)
+            r.raise_for_status()
+        except requests.RequestException:
+            raise Problem("The website can't be reached. Check this PC's internet connection.")
+        self.link = link = r.json()
+        threading.Thread(target=self._claim, args=(link,), daemon=True).start()
+        return {"url": f"{SITE}/app.html#/connect/{link['code']}"}
+
+    def _claim(self, link):
+        end = time.time() + 880
+        while self.link is link and time.time() < end:
+            time.sleep(2)
+            try:
+                r = requests.post(SITE + "/api/connector/link/claim", json=link, timeout=20)
+            except requests.RequestException:
+                continue
+            if r.status_code == 404:
+                break
+            if r.ok and r.json().get("key"):
+                self.config.update(key=r.json()["key"], restaurant=r.json()["restaurant"])
+                write_config(self.config)
+                self.runner.connect()
+                break
+        if self.link is link:
+            self.link = None
+
+    def do_scan(self, _):
+        used = {discover.safe_label(c["source"]) for c in self.config["cameras"]}
+        return {"found": [{**f, "added": f["ip"] in used} for f in discover.scan()]}
+
+    def do_open(self, body):
+        """Log in to one camera or recorder, or try a pasted address, and return pictures to choose from."""
+        if body.get("webcam"):
+            options = [("This computer's camera", "0")]
+        elif body.get("url"):
+            if not str(body["url"]).startswith(("rtsp://", "rtsps://", "http://", "https://")):
+                raise Problem("The address should start with rtsp://")
+            options = [("Camera", str(body["url"]).strip())]
+        else:
+            try:
+                found = discover.streams(str(body.get("ip", "")).strip(), str(body.get("user", "")).strip(), str(body.get("password", "")))
+            except discover.WrongPassword:
+                raise Problem("The username or password was refused. Use the login of the camera or recorder. Check it carefully: many lock for a while after several wrong tries.")
+            except (ConnectionError, OSError, ValueError):
+                raise Problem("Nothing answered at that address. Check that the camera is on and on this network.")
+            if not found:
+                raise Problem("The camera answered but offered no video we recognise. Switch on RTSP in its settings, or paste its RTSP address below.")
+            options = [(f"Camera {ch}", url) for ch, url in found]
+        with ThreadPoolExecutor(4) as pool:
+            frames = list(pool.map(grab, [o[1] for o in options]))
+        out = []
+        for (name, source), frame in zip(options, frames):
+            if frame is None:
+                continue
+            h, w = frame.shape[:2]
+            jpeg = cv2.imencode(".jpg", cv2.resize(frame, (360, round(360 * h / w))), [cv2.IMWRITE_JPEG_QUALITY, 70])[1]
+            token = hashlib.sha256(source.encode()).hexdigest()[:16]
+            self.tried[token] = source
+            out.append({"token": token, "name": name, "picture": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()})
+        if not out:
+            raise Problem("Connected, but no picture arrived. Check the camera and try again.")
+        return {"options": out}
+
+    def do_add(self, body):
+        with self.lock:
+            have = {c["source"] for c in self.config["cameras"]}
+            for pick in body.get("cameras", [])[:16]:
+                source = self.tried.get(pick.get("token"))
+                if not source or source in have:
+                    continue
+                if len(self.config["cameras"]) >= 16:
+                    raise Problem("One PC can watch up to 16 cameras.")
+                used = {c["id"] for c in self.config["cameras"]}
+                camera = {"id": next(f"cam{i}" for i in range(1, 99) if f"cam{i}" not in used),
+                          "name": str(pick.get("name") or "Camera").strip()[:60] or "Camera", "source": source}
+                self.config["cameras"].append(camera)
+                self.runner.add(camera)
+            write_config(self.config)
+        return {}
+
+    def do_remove(self, body):
+        with self.lock:
+            keep = [c for c in self.config["cameras"] if c["id"] != body.get("id")]
+            if len(keep) < len(self.config["cameras"]):
+                self.config["cameras"][:] = keep
+                self.runner.remove(body["id"])
+                write_config(self.config)
+        return {}
+
+    def do_autostart(self, body):
+        autostart(bool(body.get("on")))
+        return {}
+
+    def do_quit(self, _):
+        self.runner.save()
+        threading.Timer(.5, os._exit, (0,)).start()
+        return {}
+
+
+def serve(panel):
+    hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def reply(self, code, data, kind="application/json"):
+            body = data if isinstance(data, bytes) else json.dumps(data).encode()
+            self.send_response(code)
+            for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY")):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        # Other websites open on this PC must not be able to read or press anything here.
+        def allowed(self):
+            origin = self.headers.get("Origin")
+            return self.headers.get("Host") in hosts and (not origin or origin.removeprefix("http://") in hosts)
+
+        def do_GET(self):
+            if not self.allowed():
+                return self.reply(403, {})
+            if self.path == "/":
+                return self.reply(200, (FILES / "panel.html").read_bytes(), "text/html; charset=utf-8")
+            return self.reply(200, panel.state()) if self.path == "/state" else self.reply(404, {})
+
+        def do_POST(self):
+            action = getattr(panel, "do_" + self.path[1:], None)
+            if not self.allowed() or self.headers.get("Content-Type") != "application/json" or not action:
+                return self.reply(403, {})
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 100_000)) or b"{}")
+                self.reply(200, action(body))
+            except Problem as e:
+                self.reply(400, {"error": str(e)})
+            except Exception:
+                logging.getLogger("tablewatch").exception("panel")
+                self.reply(500, {"error": "Something went wrong. Please try again."})
+
+    class Server(ThreadingHTTPServer):
+        allow_reuse_address = False  # so a second copy notices the first
+        daemon_threads = True
+
+    return Server(("127.0.0.1", PORT), Handler)
+
+
+def start_logging():
+    HOME.mkdir(parents=True, exist_ok=True)
+    out = [logging.handlers.RotatingFileHandler(HOME / "log.txt", maxBytes=500_000, backupCount=1, encoding="utf-8")]
+    if sys.stdout:
+        out.append(logging.StreamHandler(sys.stdout))
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s", handlers=out)
+    logging.getLogger("tablewatch").setLevel(logging.INFO)
 
 
 def main():
-    command = sys.argv[1] if len(sys.argv) > 1 else "run"
-    if command == "setup":
-        setup()
-    elif command == "test":
-        test()
-    elif command == "run":
-        config = load_config()
-        log(f"Watching {len(config['cameras'])} camera(s). Press Ctrl+C to stop.")
-        try:
-            Runner(config, Detector(), Cloud(config["site"], config["key"])).run()
-        except KeyboardInterrupt:
-            log("Stopped")
-    else:
-        sys.exit(__doc__)
+    if "--check" in sys.argv:  # used by the build to prove the packaged app works
+        people = Detector().people(np.zeros((360, 640, 3), np.uint8))
+        assert people == [] and (FILES / "panel.html").exists()
+        return
+    start_logging()
+    page = f"http://127.0.0.1:{PORT}/"
+    config = load_config()
+    panel = Panel(None, config)
+    try:
+        server = serve(panel)
+    except OSError:  # already running
+        webbrowser.open(page)
+        return
+    panel.runner = Runner(config, Detector())
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    log(f"TableWatch is running: {page}")
+    if "--background" not in sys.argv:
+        webbrowser.open(page)
+    try:
+        panel.runner.run()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

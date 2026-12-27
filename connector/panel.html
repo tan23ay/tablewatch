@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TableWatch on this PC</title>
+<style>
+:root{--ink:#16211d;--mute:#5b6762;--line:#dde2df;--accent:#0e5a45;--bg:#f5f6f5;--bad:#b3261e;--ok:#1c7c54}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:680px;margin:0 auto;padding:40px 24px 64px}
+h1{font-size:22px;font-weight:600}
+h2{font-size:17px;font-weight:600}
+p{color:var(--mute)}
+section{background:#fff;border:1px solid var(--line);border-radius:6px;padding:22px;margin-top:16px}
+button{font:inherit;font-weight:600;min-height:40px;padding:0 16px;border-radius:4px;border:1px solid #bcc5c0;background:#fff;color:var(--ink);cursor:pointer}
+button:hover{background:#f0f3f1}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff}
+button.main:hover{background:#0a4535}
+button:disabled{opacity:.55;cursor:default}
+button.link{border:0;background:none;padding:0;min-height:32px;color:var(--accent);text-decoration:underline;font-weight:400}
+:focus-visible{outline:2px solid #2f7de1;outline-offset:2px}
+input[type=text],input[type=password]{font:inherit;width:100%;height:40px;padding:0 10px;border:1px solid #aeb8b2;border-radius:4px;margin-top:4px}
+label{display:block;color:var(--mute)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+ul{list-style:none;padding:0;margin-top:10px}
+li{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:10px 0}
+li>:last-child{margin-left:auto}
+.dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c,#8a948f);margin-right:8px}
+.err{color:var(--bad);margin-top:12px}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-top:14px}
+.pics img{width:100%;display:block;border-radius:4px;border:1px solid var(--line)}
+.pics label{color:var(--ink)}
+.check{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.check input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:var(--accent)}
+footer{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <h1>TableWatch on this PC</h1>
+  <p id="lead">Two steps, then you can close this page. TableWatch keeps running.</p>
+
+  <section>
+    <h2>1. Your account</h2>
+    <div id="unlinked"><p>Links this PC to your restaurant. The website opens and asks you to confirm.</p>
+      <div class="row"><button class="main" id="link">Connect to my account</button><span id="waiting" hidden>Waiting for you to press Connect on the website</span></div></div>
+    <p id="linked" class="dot" style="--c:var(--ok)" hidden></p>
+    <p class="err" id="linkErr" role="alert"></p>
+  </section>
+
+  <section>
+    <h2>2. Your cameras</h2>
+    <ul id="cams"></ul>
+    <div id="finder">
+      <p id="findText">TableWatch can look for cameras and recorders on this network.</p>
+      <div class="row"><button class="main" id="scan">Find cameras</button><button class="link" id="manual">Enter an address myself</button></div>
+      <ul id="found"></ul>
+      <form id="login" hidden>
+        <div id="ipBox"><label>Camera or recorder address<input type="text" id="ip" placeholder="192.168.1.64"></label></div>
+        <div class="two"><label>Username<input type="text" id="user" value="admin" autocomplete="off"></label><label>Password<input type="password" id="pass" autocomplete="off"></label></div>
+        <p style="margin-top:8px">This is the login for your CCTV recorder or camera. It is stored on this PC only.</p>
+        <div class="row"><button class="main" id="open">Show cameras</button><button type="button" class="link" id="urlToggle">I have an RTSP address</button><button type="button" class="link" id="webcam">Try with this computer's camera</button></div>
+        <div id="urlBox" hidden><label style="margin-top:12px">RTSP address<input type="password" id="url" autocomplete="off"></label></div>
+      </form>
+      <form id="pick" hidden><p style="margin-top:16px">Tick the cameras that can see your tables.</p><div class="pics" id="pics"></div><div class="row"><button class="main">Add selected cameras</button><button type="button" id="cancel">Cancel</button></div></form>
+      <p class="err" id="camErr" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="done" hidden>
+    <h2>This PC is ready</h2>
+    <p>Next, mark your tables on the website.</p>
+    <div class="row"><button class="main" id="site">Open the website</button><label class="check" id="autoBox" style="margin:0" hidden><input type="checkbox" id="auto">Start TableWatch when Windows starts (recommended)</label></div>
+  </section>
+  <footer><p id="net"></p><button class="link" id="quit">Stop TableWatch on this PC</button></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+async function post(path, body = {}) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), d = await r.json();
+  if (!r.ok) throw new Error(d.error || 'Something went wrong. Please try again.');
+  return d;
+}
+async function busy(button, text, err, work) {
+  const was = button.textContent; button.disabled = true; button.textContent = text; $(err).textContent = '';
+  try { await work(); } catch (e) { $(err).textContent = e instanceof TypeError ? 'TableWatch has stopped. Open it again.' : e.message; }
+  button.disabled = false; button.textContent = was;
+}
+let site = '', shown = '';
+async function refresh() {
+  let s; try { s = await (await fetch('/state')).json(); } catch { $('net').textContent = 'TableWatch is not running. Open it again.'; return; }
+  site = s.site;
+  $('unlinked').hidden = s.linked; $('linked').hidden = !s.linked; $('linked').textContent = `Connected to ${s.restaurant || 'your account'}`; $('waiting').hidden = !s.waiting;
+  const html = s.cameras.map(c => `<li><div><b>${esc(c.name)}</b><p class="dot" style="--c:${c.online ? 'var(--ok)' : c.online === null ? '#8a948f' : 'var(--bad)'}">${c.online ? `Working, ${c.people} ${c.people === 1 ? 'person' : 'people'} in view` : c.online === null ? 'Starting' : 'No picture, trying again'}</p></div><button data-rm="${c.id}">Remove</button></li>`).join('');
+  if (html !== shown) $('cams').innerHTML = shown = html;
+  $('scan').textContent = $('scan').disabled ? $('scan').textContent : s.cameras.length ? 'Find more cameras' : 'Find cameras';
+  $('done').hidden = !(s.linked && s.cameras.length);
+  $('autoBox').hidden = s.autostart === null; $('auto').checked = !!s.autostart;
+  $('net').textContent = s.reachable === false ? "The website can't be reached right now. Tables are still being watched." : '';
+}
+$('link').onclick = () => {
+  const tab = window.open('', '_blank');  // opened now, so the browser doesn't block it
+  busy($('link'), 'Opening the website', 'linkErr', async () => { try { const d = await post('/link'); tab ? tab.location = d.url : location.assign(d.url); } catch (e) { tab?.close(); throw e; } refresh(); });
+};
+$('scan').onclick = () => busy($('scan'), 'Looking, about 10 seconds', 'camErr', async () => {
+  const { found } = await post('/scan');
+  $('findText').textContent = found.length ? 'Choose the recorder if you have one: it shows all its cameras.' : 'Nothing found. Check that this PC is on the same network as the cameras, or enter the address yourself.';
+  $('found').innerHTML = found.map(f => `<li><div><b>${esc(f.name || 'Camera or recorder')}</b><p>${esc(f.ip)}${f.added ? ', already added' : ''}</p></div><button data-ip="${esc(f.ip)}">Choose</button></li>`).join('');
+  if (!found.length) askLogin('');
+});
+function askLogin(ip) { $('login').hidden = false; $('pick').hidden = true; $('ip').value = ip; $('ipBox').hidden = !!ip; (ip ? $('pass') : $('ip')).focus(); }
+$('manual').onclick = () => askLogin('');
+$('urlToggle').onclick = () => { $('urlBox').hidden = !$('urlBox').hidden; if ($('urlBox').hidden) $('url').value = ''; else $('url').focus(); };
+function choose({ options }) {
+  $('pics').innerHTML = options.map((o, i) => `<div><label class="check"><input type="checkbox" value="${o.token}" ${options.length < 3 ? 'checked' : ''} aria-label="Use ${esc(o.name)}"><input type="text" value="${esc(o.name)}" maxlength="60" aria-label="Name" style="margin:0"></label><img src="${o.picture}" alt="${esc(o.name)}"></div>`).join('');
+  $('login').hidden = true; $('pick').hidden = false; $('pass').value = $('url').value = '';
+}
+$('login').onsubmit = e => { e.preventDefault(); busy($('open'), 'Connecting, up to a minute', 'camErr', async () => choose(await post('/open', $('url').value ? { url: $('url').value } : { ip: $('ip').value, user: $('user').value, password: $('pass').value }))); };
+$('webcam').onclick = () => busy($('webcam'), 'Opening the camera', 'camErr', async () => choose(await post('/open', { webcam: true })));
+$('pick').onsubmit = e => { e.preventDefault(); busy(e.submitter, 'Adding', 'camErr', async () => {
+  const cameras = [...$('pics').children].filter(d => d.querySelector('[type=checkbox]').checked).map(d => ({ token: d.querySelector('[type=checkbox]').value, name: d.querySelector('[type=text]').value }));
+  if (!cameras.length) throw new Error('Tick at least one camera.');
+  await post('/add', { cameras }); $('pick').hidden = true; $('found').innerHTML = ''; refresh();
+}); };
+$('cancel').onclick = () => { $('pick').hidden = true; };
+$('site').onclick = () => window.open(site + '/app.html#/setup', '_blank');
+$('auto').onchange = e => post('/autostart', { on: e.target.checked }).then(refresh, () => {});
+$('quit').onclick = async () => { if (confirm('Stop watching the cameras? Alerts stop until TableWatch is opened again.')) { await post('/quit').catch(() => {}); $('net').textContent = 'TableWatch has stopped. You can close this page.'; } };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-ip],[data-rm]'); if (!b) return;
+  if (b.dataset.ip) askLogin(b.dataset.ip); else if (confirm('Remove this camera and its tables?')) post('/remove', { id: b.dataset.rm }).then(refresh);
+});
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

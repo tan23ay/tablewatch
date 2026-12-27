@@ -32,11 +32,18 @@ def owner(name="Cafe"):
 
 
 def paired(c):
-    code = c.post("/api/pair-code").json()["code"]
-    r = TestClient(api.app).post("/api/connector/pair", json={"code": code.lower(), "name": "PC"})
+    pc = fresh()
+    link = pc.post("/api/connector/link", json={"name": "Front desk PC"}).json()
+    claim = lambda secret=link["secret"]: pc.post("/api/connector/link/claim", json={"code": link["code"], "secret": secret})
+    assert claim().json() == {"waiting": True}
+    assert pc.post("/api/link/" + link["code"]).status_code == 401  # only a signed-in owner can approve
+    assert c.get("/api/link/" + link["code"]).json() == {"name": "Front desk PC"}
+    assert c.post("/api/link/" + link["code"]).status_code == 200
+    assert c.post("/api/link/" + link["code"]).status_code == 404
+    assert claim("wrong").status_code == 404
+    r = claim()
     assert r.status_code == 200, r.text
-    again = TestClient(api.app).post("/api/connector/pair", json={"code": code, "name": "PC"})
-    assert again.status_code == 403
+    assert claim().status_code == 404
     return {"Authorization": "Bearer " + r.json()["key"]}
 
 
@@ -66,8 +73,8 @@ def test_login_is_rate_limited():
 
 def test_cross_site_writes_are_refused():
     c, _ = owner()
-    assert c.post("/api/pair-code", headers={"Origin": "https://evil.example"}).status_code == 403
-    assert c.post("/api/pair-code", headers={"Origin": "http://testserver"}).status_code == 200
+    assert c.post("/api/push/test", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert c.post("/api/push/test", headers={"Origin": "http://testserver"}).status_code == 200
 
 
 def test_live_flow(monkeypatch):
@@ -114,7 +121,7 @@ def test_pictures_and_isolation():
     assert other.get(f"/api/cameras/{cid}/frame").status_code == 404
     assert other.put(f"/api/cameras/{cid}/zones", json={"zones": []}).status_code == 404
     assert other.post(f"/api/cameras/{cid}/tables/t1/action", json={"action": "left"}).status_code == 404
-    other.delete(f"/api/connectors/{con}"), other.delete(f"/api/cameras/{cid}")
+    other.delete(f"/api/connectors/{con}")
     assert other.get("/api/live").json()["cameras"] == [] and len(c.get("/api/live").json()["cameras"]) == 1
     assert fresh().get(f"/api/cameras/{cid}/frame").status_code == 401
     c.delete(f"/api/connectors/{con}")
