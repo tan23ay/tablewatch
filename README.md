@@ -39,6 +39,24 @@ Camera addresses and passwords stay on the restaurant's PC. The cloud receives t
 
 To reset a customer's password: `DATABASE_URL=... python tools/reset_password.py owner@example.com`
 
+## Run it with Docker
+
+Runs the website and its own Postgres database on one computer or server. Accounts, tables and visit history are kept in the `tablewatch_data` volume, so they survive restarts and updates.
+
+```
+python tools/docker_env.py          # once: creates .env with a password and invite code
+docker compose up -d --build        # http://localhost:8080
+```
+
+Back up and restore:
+
+```
+docker compose exec -T db pg_dump -U tablewatch --clean --if-exists tablewatch > backup.sql
+docker compose exec -T db psql -q -U tablewatch tablewatch < backup.sql
+```
+
+`docker compose down` keeps the data; adding `-v` deletes it. Phone alerts need HTTPS on any address other than localhost, so put a proxy such as Caddy in front before giving it to customers. The Vercel site cannot use this database unless you host it somewhere reachable from the internet.
+
 ## Develop
 
 ```

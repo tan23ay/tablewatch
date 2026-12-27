@@ -1,0 +1,35 @@
+name: tablewatch
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tablewatch
+      POSTGRES_DB: tablewatch
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run "python tools/docker_env.py" first}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tablewatch"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://tablewatch:${DB_PASSWORD}@db:5432/tablewatch
+      INVITE_CODE: ${INVITE_CODE:?Run "python tools/docker_env.py" first}
+    # Only this computer can open it. For customers, put an HTTPS proxy in front.
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+volumes:
+  data:

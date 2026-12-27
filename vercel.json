@@ -4,6 +4,7 @@
   "buildCommand": "",
   "installCommand": "",
   "outputDirectory": "public",
+  "regions": ["sin1"],
   "functions": { "api/index.py": { "maxDuration": 30, "excludeFiles": "{connector,tests,public,.venv}/**" } },
   "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }],
   "headers": [

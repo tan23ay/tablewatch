@@ -10,3 +10,4 @@ connector/state.json
 connector/models/
 connector/.venv/
 connector/test_*.jpg
+backups/
