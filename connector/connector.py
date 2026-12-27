@@ -32,7 +32,7 @@ CONFIG, STATE = HERE / "connector.json", HERE / "state.json"
 MODEL = HERE / "models" / "yolox_s.onnx"
 MODEL_URL = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx"
 MODEL_SHA256 = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
-SITE = ""
+SITE = "https://tablewatch-one.vercel.app"
 IDLE, WATCHED, DETECT_EVERY = 15, 2.5, 1.0
 
 BRANDS = {

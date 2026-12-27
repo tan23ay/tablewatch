@@ -2,6 +2,8 @@
 
 Live table status and phone alerts for restaurants, read from the CCTV they already have.
 
+Live site: https://tablewatch-one.vercel.app ([demo](https://tablewatch-one.vercel.app/demo/))
+
 - **Green** tables are free, **red** are seated with a running timer, **amber** need cleaning.
 - The owner's phone or laptop gets an alert when guests wait too long for a waiter, or a table sits uncleaned.
 - A waitlist, a queue counter and a weekly footfall report with suggested staffing.
