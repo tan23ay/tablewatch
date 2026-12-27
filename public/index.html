@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TableWatch: table alerts from your restaurant's CCTV</title>
+<meta name="description" content="TableWatch reads your restaurant's existing CCTV and alerts you when a table needs a waiter or cleaning.">
+<link rel="icon" href="/icons/192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="land">
+  <header><h1>TableWatch</h1><a href="/demo/">See the demo</a></header>
+  <main class="lead" style="padding:0">
+    <div>
+      <h2>Know which table needs you, from the cameras you already have</h2>
+      <p>TableWatch reads your restaurant's CCTV, tracks every table, and alerts your phone when guests wait too long for a waiter or a table needs cleaning.</p>
+      <a class="btn quiet" href="/demo/">Try the simulated demo</a>
+    </div>
+    <form class="auth" id="auth">
+      <div class="seg" role="group" aria-label="Account">
+        <button type="button" data-mode="login" aria-pressed="true">Sign in</button>
+        <button type="button" data-mode="signup" aria-pressed="false">Create account</button>
+      </div>
+      <label class="field" data-new hidden>Restaurant name<input name="restaurant" maxlength="80" autocomplete="organization"></label>
+      <label class="field">Email<input name="email" type="email" required autocomplete="email"></label>
+      <label class="field">Password<input name="password" type="password" required autocomplete="current-password"></label>
+      <label class="field" data-new hidden>Invite code<input name="invite" autocomplete="off"></label>
+      <p class="msg bad" id="msg" role="alert"></p>
+      <button class="btn" id="go">Sign in</button>
+    </form>
+  </main>
+  <section class="facts">
+    <div><h3>Works with IP cameras and DVRs</h3><p>A small program on a PC in the restaurant reads the camera streams over RTSP.</p></div>
+    <div><h3>Video stays in the restaurant</h3><p>Only table status leaves the building, plus still pictures with heads pixelated while you are watching.</p></div>
+    <div><h3>On your phone and laptop</h3><p>Sign in on any device and turn on alerts. Mark a table served or cleaned from wherever you are.</p></div>
+  </section>
+</div>
+<script src="/login.js"></script>
+</body>
+</html>

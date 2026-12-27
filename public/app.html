@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TableWatch</title>
+<meta name="theme-color" content="#07141a">
+<link rel="icon" href="/icons/192.png"><link rel="apple-touch-icon" href="/icons/192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="rname">TableWatch</h1>
+  <span class="status" id="status" role="status">Loading</span>
+  <nav class="tabs" style="margin-left:auto">
+    <button type="button" data-tab="live">Live</button><button type="button" data-tab="week">Week</button><button type="button" data-tab="setup">Setup</button>
+  </nav>
+  <button type="button" class="small" id="signout">Sign out</button>
+</header>
+
+<main id="live" hidden>
+  <div class="watch">
+    <section class="cam" aria-label="Camera">
+      <div class="camtabs" id="camtabs"></div>
+      <div class="occ" id="occ" style="position:static;width:auto;border-radius:6px 6px 0 0">
+        <h2>Restaurant occupancy</h2>
+        <dl><div><dt>Tables</dt><dd id="oTables"></dd></div><div><dt>Seated guests</dt><dd id="oGuests"></dd></div><div><dt>Capacity</dt><dd id="oCap"></dd></div><div id="oQueueBox" hidden><dt>In queue</dt><dd id="oQueue"></dd></div></dl>
+        <div class="bar"><i id="oBar"></i></div>
+      </div>
+      <div class="shot" id="shot" style="border-radius:0 0 6px 6px"></div>
+      <ul class="legend dark"><li><i style="background:#35d07f"></i>Free</li><li><i style="background:#ff5638"></i>Seated</li><li><i style="background:#f2b632"></i>Needs cleaning</li></ul>
+    </section>
+    <section class="alerts" aria-labelledby="alertsH">
+      <h2 id="alertsH">Alerts <span id="alertCount"></span></h2>
+      <ul id="alertList"></ul>
+      <p class="rule" id="rule"></p>
+    </section>
+  </div>
+  <section class="tablet" aria-labelledby="floorH">
+    <div class="screen">
+      <div class="shead"><h2 id="floorH">Live host floor</h2><span id="clock"></span></div>
+      <div class="floor">
+        <aside class="wait" aria-labelledby="waitH">
+          <h3 id="waitH">Waitlist <span id="waitCount"></span></h3>
+          <ul id="waitList"></ul>
+          <form id="addParty">
+            <label>Name<input id="pName" maxlength="40" autocomplete="off" required></label>
+            <label>Guests<input id="pSize" type="number" min="1" max="30" value="2" required></label>
+            <button type="submit">Add party</button>
+          </form>
+        </aside>
+        <div class="map"><div class="tiles" id="tiles"></div><ul class="legend" id="counts"></ul></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<main id="week" hidden>
+  <section class="week">
+    <div class="whead"><h2>Last 7 days</h2><p id="weekNote"></p></div>
+    <dl class="figs" id="figs"></dl>
+    <div class="wgrid" id="weekGrid">
+      <div class="scroll"><table id="heat"></table></div>
+      <div class="plan"><h3 id="planH"></h3><p id="planPeak"></p><table id="plan"></table>
+        <label class="ratio">Guests one waiter can handle<span><input id="ratio" type="range" min="6" max="24" value="12"><output id="ratioOut">12</output></span></label></div>
+    </div>
+  </section>
+</main>
+
+<main id="setup" class="steps" hidden>
+  <section>
+    <div><h2>1. Connect your cameras</h2><p>One PC on the restaurant's network reads the CCTV. It must stay on during service.</p></div>
+    <div>
+      <ol>
+        <li>On that PC, install <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python</a>, then <a href="https://github.com/tan23ay/tablewatch/archive/refs/heads/main.zip">download the connector</a> and unzip it.</li>
+        <li>Open the <b>connector</b> folder and double-click <b>start.bat</b>.</li>
+        <li>Enter this site's address (<b id="origin"></b>), then a pairing code from here, then your camera's IP address and password.</li>
+      </ol>
+      <div class="row"><button type="button" class="btn" id="getCode">Get a pairing code</button><span id="codeOut"></span></div>
+      <ul class="rows" id="conList"></ul>
+    </div>
+  </section>
+  <section>
+    <div><h2>2. Mark your tables</h2><p>Tap the corners of each table's area, including its chairs. A queue area counts people waiting at the door.</p></div>
+    <div>
+      <div class="camtabs" id="editTabs"></div>
+      <div class="shot draw" id="edit"></div>
+      <div class="row"><button type="button" class="small" id="undo">Undo corner</button><button type="button" class="small" id="addTable">Add as table</button><button type="button" class="small" id="addQueue">Add as queue</button></div>
+      <ul class="rows" id="zoneList"></ul>
+      <div class="row"><button type="button" class="btn" id="saveZones">Save tables</button><span class="msg" id="zoneMsg" role="status"></span></div>
+    </div>
+  </section>
+  <section>
+    <div><h2>3. Get alerts</h2><p>Turn this on separately on each phone and laptop. On an iPhone, first use Share, then Add to Home Screen, and open it from there.</p></div>
+    <div>
+      <div class="row"><button type="button" class="btn" id="pushOn">Turn on alerts here</button><button type="button" class="small" id="pushTest" hidden>Send a test</button><button type="button" class="small" id="pushOff" hidden>Turn off</button><span class="msg" id="pushMsg" role="status"></span></div>
+      <form class="row rows" id="limits">
+        <label>Alert after <input id="waitMin" type="number" min="1" max="60" required> min without a waiter</label>
+        <label>and <input id="cleanMin" type="number" min="1" max="60" required> min uncleaned</label>
+        <button class="small">Save</button><span class="msg" id="limitMsg" role="status"></span>
+      </form>
+    </div>
+  </section>
+</main>
+<div class="pop" id="pop" role="dialog" aria-label="Table actions" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

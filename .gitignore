@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.db
+*.db-*
+.env*
+.vercel
+connector/connector.json
+connector/state.json
+connector/models/
+connector/.venv/
+connector/test_*.jpg
