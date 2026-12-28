@@ -28,7 +28,7 @@ import numpy as np  # noqa: E402
 import requests  # noqa: E402
 
 import discover  # noqa: E402
-from tables import Camera, Table  # noqa: E402
+from tables import Camera, Table, overlap  # noqa: E402
 
 FROZEN = getattr(sys, "frozen", False)  # running as the packaged Windows app
 FILES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -89,16 +89,32 @@ class Detector:
             grids.append(np.stack([gx.ravel(), gy.ravel(), np.full(n * n, stride)], 1))
         self.grid = np.concatenate(grids).astype(np.float32)
 
-    def people(self, frame):
-        """Boxes around people as (x0, y0, x1, y1), each from 0 to 1."""
+    def people(self, frame, focus=None):
+        """Boxes around people as (x0, y0, x1, y1), each from 0 to 1.
+
+        focus is the part of the picture with the tables. Looking at it again, enlarged,
+        finds guests who are small or half hidden in the full picture.
+        """
+        found, self.furniture = self._look(frame)
+        if focus:
+            h, w = frame.shape[:2]
+            x0, y0, x1, y1 = (round(v * n) for v, n in zip(focus, (w, h, w, h)))
+            for a, b, c, d in self._look(frame[y0:y1, x0:x1])[0]:
+                cut = a < .01 or c > .99 or d > .99  # cut off by the edge of the enlarged part
+                box = ((x0 + a * (x1 - x0)) / w, (y0 + b * (y1 - y0)) / h, (x0 + c * (x1 - x0)) / w, (y0 + d * (y1 - y0)) / h)
+                if not cut and all(overlap(box, f) < .45 for f in found):
+                    found.append(box)
+        return found
+
+    def _look(self, frame):
         h, w = frame.shape[:2]
         r = min(self.SIZE / w, self.SIZE / h)
         img = np.full((self.SIZE, self.SIZE, 3), 114, np.uint8)
         small = cv2.resize(frame, (max(1, round(w * r)), max(1, round(h * r))))
         img[:small.shape[0], :small.shape[1]] = small
         out = self.net.run(None, {self.input: img.transpose(2, 0, 1)[None].astype(np.float32)})[0][0]
-        self.furniture = distinct(self._boxes(out, 60, .2, r, w, h))  # class 60 is "dining table"
-        return self._boxes(out, 0, self.threshold, r, w, h)  # class 0 is "person"
+        # Class 0 is "person", class 60 is "dining table".
+        return self._boxes(out, 0, self.threshold, r, w, h), distinct(self._boxes(out, 60, .2, r, w, h))
 
     def _boxes(self, out, kind, threshold, r, w, h):
         score = out[:, 4] * out[:, 5 + kind]
@@ -287,7 +303,7 @@ class Runner:
                 frame, at = reader.latest()
                 if frame is not None and at == self.seen.get(cid):
                     continue
-                boxes = self.detector.people(frame) if frame is not None else None
+                boxes = self.detector.people(frame, self.cams[cid].focus()) if frame is not None and cid in self.cams else None
                 furniture = self.detector.furniture
                 with self.lock:
                     if cid not in self.cams:

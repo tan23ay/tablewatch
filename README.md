@@ -72,9 +72,25 @@ python -m pytest tests
 
 ## Limits
 
-- Detection counts people; it cannot recognise staff. An extra person who stands at a table briefly and leaves is taken as the waiter. Staff can correct any table with a tap.
+- Detection counts people; it cannot recognise staff. Staff tap **Waiter arrived** when a table has been served, otherwise the alert goes out.
 - Guests hidden behind others or far from the camera can be missed, and people who are not detected are not pixelated.
 - Pictures refresh about every 3 seconds. This is not a video stream.
 - Tell guests and staff that cameras are analysed, and check local privacy law before use.
+
+### Accuracy so far
+
+Checked by eye once a minute against four recordings (70 minutes, three tables) from one ceiling-height CCTV camera in a busy cafe area, asking whether each table was occupied or empty:
+
+| Recording | Correct |
+| --- | --- |
+| 1 and 2, used while improving the rules | 72 of 79 (91%) |
+| 3, one rule was added after seeing it | 42 of 57 (74%) |
+| 4, never used for adjustments | 52 of 55 (95%) |
+
+The complete app and website, run in real time on the first 15 minutes of recording 4, matched 36 of 41 checks (88%). All three waiting alerts were raised 5 minutes after guests sat down.
+
+Most mistakes were tables shown as seated after guests had left, when people stood close by. Results depend heavily on the camera angle and on marking each table tightly. Repeat this check at every new site.
+
+The recordings come from the [MEVA dataset](https://mevadata.org) by Kitware Inc. and IARPA (CC BY 4.0) and are not included here.
 
 The people detector is [YOLOX-S](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), included in the Windows app.
