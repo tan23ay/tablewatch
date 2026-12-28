@@ -89,6 +89,10 @@ Checked by eye once a minute against four recordings (70 minutes, three tables) 
 
 The complete app and website, run in real time on the first 15 minutes of recording 4, matched 36 of 41 checks (88%). All three waiting alerts were raised 5 minutes after guests sat down.
 
+A second check used the 43-second, six-table [sample clip](https://www.youtube.com/watch?v=KqL5ymW3foI) from Murtaza's Workshop. TableWatch gave the same final result as the author's own system: two guests at table 3, four at table 4, the other four free. The clip is short and tidy, so this is a basic check rather than a measure of accuracy. To cover the 25-second seating rule and the waiting alert, its last seconds were repeated. `tests/test_sample_clip.py` replays the detected positions; the footage is not included.
+
+Known gap: staff who stay at an empty table for more than about 25 seconds, for example to clean it, can be counted as guests.
+
 Most mistakes were tables shown as seated after guests had left, when people stood close by. Results depend heavily on the camera angle and on marking each table tightly. Repeat this check at every new site.
 
 The recordings come from the [MEVA dataset](https://mevadata.org) by Kitware Inc. and IARPA (CC BY 4.0) and are not included here.
