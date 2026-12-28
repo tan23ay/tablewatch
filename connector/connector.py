@@ -127,7 +127,9 @@ def hide_heads(frame, boxes):
 # ---------- cameras ----------
 def open_stream(source):
     if str(source).isdigit():
-        return cv2.VideoCapture(int(source))
+        # DirectShow opens webcams much faster than the Windows default.
+        cap = cv2.VideoCapture(int(source), cv2.CAP_DSHOW) if sys.platform == "win32" else cv2.VideoCapture(int(source))
+        return cap if cap.isOpened() else cv2.VideoCapture(int(source))
     cap = cv2.VideoCapture()
     cap.open(str(source), cv2.CAP_ANY if Path(str(source)).is_file() else cv2.CAP_FFMPEG, [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000])
     return cap
@@ -137,6 +139,8 @@ def grab(source):
     """One picture from a stream, or None."""
     cap = open_stream(source)
     ok, frame = cap.read() if cap.isOpened() else (False, None)
+    for _ in range(12 if ok and str(source).isdigit() else 0):  # webcams start dark while they adjust
+        ok, frame = cap.read()
     cap.release()
     return frame if ok else None
 
@@ -473,7 +477,7 @@ class Panel:
     def do_open(self, body):
         """Log in to one camera or recorder, or try a pasted address, and return pictures to choose from."""
         if body.get("webcam"):
-            options = [("This computer's camera", "0")]
+            options = [("This computer's camera", "0"), ("Second camera", "1")]  # laptops often add an infrared one
         elif body.get("url"):
             if not str(body["url"]).startswith(("rtsp://", "rtsps://", "http://", "https://")):
                 raise Problem("The address should start with rtsp://")
@@ -492,7 +496,7 @@ class Panel:
             frames = list(pool.map(grab, [o[1] for o in options]))
         out = []
         for (name, source), frame in zip(options, frames):
-            if frame is None:
+            if frame is None or (body.get("webcam") and frame.std() < 2):  # nothing but one flat colour
                 continue
             h, w = frame.shape[:2]
             jpeg = cv2.imencode(".jpg", cv2.resize(frame, (360, round(360 * h / w))), [cv2.IMWRITE_JPEG_QUALITY, 70])[1]
